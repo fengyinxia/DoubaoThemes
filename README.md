@@ -1,5 +1,7 @@
 # 豆豆 · DoubaoThemes
 
+[下载最新版](https://github.com/fengyinxia/DoubaoThemes/releases/latest) · [更新日志](CHANGELOG.md)
+
 豆豆是为豆包输入法开发的 LSPosed 模块，支持在键盘上快捷换肤，也能将跨设备收到的文本自动保存到剪贴板历史。
 
 ## 功能

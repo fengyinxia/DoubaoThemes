@@ -1,0 +1,108 @@
+name: 发布豆豆
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref_type == 'tag' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    outputs:
+      version: ${{ steps.package.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+      - name: 构建并检查 Release
+        run: ./gradlew --no-daemon :app:assembleRelease :app:lintRelease
+      - name: 核对版本并提取更新日志
+        id: package
+        shell: bash
+        run: |
+          set -euo pipefail
+          dir=app/build/outputs/apk/release
+          version=$(jq -er '.elements[0].versionName' "$dir/output-metadata.json")
+          [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo '版本号应为 x.y.z'; exit 1; }
+          tag="v$version"
+          if [[ $GITHUB_REF_TYPE == tag && $GITHUB_REF_NAME != "$tag" ]]; then
+            echo "标签与 APK 版本不符，应为 $tag"; exit 1
+          fi
+          if git rev-parse --verify --quiet "refs/tags/$tag" >/dev/null && [[ $(git rev-list -1 "$tag") != "$GITHUB_SHA" ]]; then
+            echo "$tag 已指向其他提交"; exit 1
+          fi
+          mkdir dist
+          cp "$dir/app-release-unsigned.apk" dist/unsigned.apk
+          awk -v heading="## $tag" '/^## / { if (found) exit; found=($0==heading); next } found {print}' CHANGELOG.md > dist/notes.md
+          if ! grep -q '[^[:space:]]' dist/notes.md; then
+            previous=$(git describe --tags --match 'v[0-9]*' --abbrev=0 HEAD^ 2>/dev/null || true)
+            git log --no-merges --format='- %s (%h)' "${previous:+$previous..}HEAD" > dist/notes.md
+          fi
+          grep -q '[^[:space:]]' dist/notes.md
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-input
+          path: dist/
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-input
+      - name: 签名并校验证书和版本
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          keystore=$(mktemp "$RUNNER_TEMP/keystore.XXXXXXXX")
+          trap 'rm -f "$keystore"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$keystore"
+          unset KEYSTORE_BASE64
+          tools="$ANDROID_HOME/build-tools/35.0.1"
+          apk="DoubaoThemes-$VERSION.apk"
+          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$KEY_ALIAS" \
+            --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out "$apk" unsigned.apk
+          unset STORE_PASSWORD KEY_PASSWORD KEY_ALIAS
+          cert=$("$tools/apksigner" verify --print-certs "$apk" | awk '/^Signer #1 certificate SHA-256 digest:/ {print $NF}')
+          [[ $cert == 7fe58f1c51b58a519ac36327175556e5ffcd4b3b61463a1f8706b6b5af8b7c65 ]]
+          badging=$("$tools/aapt2" dump badging "$apk")
+          [[ $badging == "package: name='dev.doubaothemes' "* && $badging == *"versionName='$VERSION' "* ]]
+          sha256sum "$apk" > "$apk.sha256"
+      - name: 发布 GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          apk="DoubaoThemes-$VERSION.apk"
+          gh release create "v$VERSION" "$apk" "$apk.sha256" --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --title "豆豆 $VERSION" --notes-file notes.md
