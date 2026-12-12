@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">豆豆</string>
+    <color name="doudou_icon_background">#153E35</color>
+</resources>
