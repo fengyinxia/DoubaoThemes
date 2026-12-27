@@ -1,6 +1,7 @@
 package dev.doubaothemes;
 
 import android.content.Context;
+import android.content.pm.PackageManager;
 import android.content.res.AssetFileDescriptor;
 import android.content.res.AssetManager;
 import android.content.res.Resources;
@@ -30,22 +31,25 @@ import java.util.concurrent.ConcurrentHashMap;
 final class ThemeAssets {
     private final Map<AssetManager, Set<String>> verified = new WeakHashMap<>();
     private final Map<String, File> generated = new ConcurrentHashMap<>();
-    private final HostVersion version;
     private ResourcesLoader loader;
     private AssetManager active;
     private File directory;
     private boolean reportedFailure;
-
-    ThemeAssets(HostVersion version) {
-        this.version = version;
-    }
 
     // Attach before native keyboard initialization. Stock-only sessions need no generated assets.
     synchronized boolean install(Context context) {
         try {
             Resources resources = context.getResources();
             if (loader == null) {
-                directory = new File(context.getCodeCacheDir(), "doubaothemes/" + BuildConfig.VERSION_CODE + "/" + version.code);
+                long hostCode = 0L;
+                try {
+                    hostCode = context.getPackageManager()
+                            .getPackageInfo(context.getPackageName(), 0).getLongVersionCode();
+                } catch (PackageManager.NameNotFoundException ignored) {
+                    // Fall back to a shared cache bucket if build info is unavailable.
+                }
+                directory = new File(context.getCodeCacheDir(),
+                        "doubaothemes/" + BuildConfig.VERSION_CODE + "/" + hostCode);
                 loader = createLoader(generated);
             }
             if (!verified.containsKey(resources.getAssets())) {

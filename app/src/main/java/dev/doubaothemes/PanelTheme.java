@@ -23,6 +23,7 @@ import de.robv.android.xposed.XposedHelpers;
 
 final class PanelTheme {
     private static final String HANDWRITE = "com.bytedance.android.input.popup.HandwriteView";
+    private static final String ALIGNMENT_POPUP = "com.bytedance.android.input.popup.g";
     private static final String SEGMENTED_BAR = "com.bytedance.android.input.keyboard.component.SegmentedBar";
     private static final String MORE_CANDIDATES = "com.bytedance.common_biz.more_candidate.MoreCandidateWordAdapter";
     private static final int[][] BUTTON_STATES = {{-android.R.attr.state_enabled}, {android.R.attr.state_pressed},
@@ -66,6 +67,7 @@ final class PanelTheme {
     private static final Style HINT = new Style(null, SECONDARY_TEXT);
     private static final Style DIVIDER_ICON = new Style(null, DIVIDER);
     private static final Style ANIMATION = new Style(null, null);
+    private static final Style DUAL_TONE = new Style(null, null);
     private record Layout(String name, Style root) {}
 
     private final ToolbarTheme toolbar;
@@ -86,7 +88,7 @@ final class PanelTheme {
         voice = new VoiceTheme(toolbar);
     }
 
-    void install(Context context, ClassLoader host, HostVersion version) {
+    void install(Context context, ClassLoader host) {
         registerLayouts(context);
         registerViews(context);
         try {
@@ -115,7 +117,7 @@ final class PanelTheme {
 
         try {
             // The popup resets both tab backgrounds and text colors on each alignment change.
-            Class<?> popup = XposedHelpers.findClass(version.alignmentPopup, host);
+            Class<?> popup = XposedHelpers.findClass(ALIGNMENT_POPUP, host);
             Field content = XposedHelpers.findField(popup, "i");
             if (!View.class.isAssignableFrom(content.getType())) {
                 throw new IllegalStateException("Unexpected toolbar content type");
@@ -329,6 +331,12 @@ final class PanelTheme {
             voice.bindAnimation(view);
             return;
         }
+        if (style == DUAL_TONE) {
+            if (view instanceof ImageView image) {
+                toolbar.bindDualToneIcon(image);
+            }
+            return;
+        }
         toolbar.bindTint(view, style.background, style.foreground);
         if (view instanceof EditText edit) {
             toolbar.bindEditor(edit);
@@ -451,8 +459,8 @@ final class PanelTheme {
                 "candidate_center_tip_text", "candidate_animation_text_tip_text", "divider_arrow_icon", "sms_code_text",
                 "tooltip_text", "tv_tool_bar_tips", "labelText", "keyboard_title_bar_middle_text");
         register(context, views, "id", ACCENT_LABEL,
-                "candidate_pinyin_highlight_text", "candidate_toast_undo", "candidate_speech_button",
-                "candidate_super_asso_button", "sms_msg_badge");
+                "candidate_pinyin_highlight_text", "candidate_toast_undo", "sms_msg_badge");
+        register(context, views, "id", DUAL_TONE, "candidate_speech_button", "candidate_super_asso_button");
         register(context, views, "id", INSET, "candidate_tip_content", "viewPager");
         register(context, views, "id", ACTION, "tooltip_action", "keyboard_title_bar_left_img", "keyboard_title_bar_right_img");
         register(context, views, "id", LINE, "divider_arrow_divider");

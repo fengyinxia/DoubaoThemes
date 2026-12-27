@@ -41,17 +41,12 @@ public final class ThemeModule implements IXposedHookLoadPackage {
                     return;
                 }
                 try {
-                    HostVersion version = HostVersion.detect(context);
-                    if (version == null) {
-                        XposedBridge.log("DoubaoThemes: unsupported Doubao IME version");
-                        return;
-                    }
                     if (inSettings) {
                         optional("clipboard settings", () -> hookClipboardSettings(packageParam.classLoader));
                         optional("appearance settings", () -> hookSettings(packageParam.classLoader));
                     } else {
                         param.setObjectExtra("doubaothemes-clipboard", Boolean.TRUE);
-                        new EngineHooks(context, version).install(packageParam.classLoader);
+                        new EngineHooks(context).install(packageParam.classLoader);
                     }
                 } catch (RuntimeException | LinkageError | XposedHelpers.ClassNotFoundError error) {
                     XposedBridge.log(error);
@@ -122,16 +117,14 @@ public final class ThemeModule implements IXposedHookLoadPackage {
 
     private static final class EngineHooks {
         private final Context appContext;
-        private final HostVersion version;
         private final ThemeAssets assets;
         private final ToolbarTheme toolbar;
         private final QuickThemeSwitch quickSwitch;
         private volatile boolean engineAssetsReady;
 
-        EngineHooks(Context appContext, HostVersion version) {
+        EngineHooks(Context appContext) {
             this.appContext = appContext;
-            this.version = version;
-            assets = new ThemeAssets(version);
+            assets = new ThemeAssets();
             toolbar = new ToolbarTheme(appContext);
             quickSwitch = new QuickThemeSwitch(appContext, toolbar);
         }
@@ -142,7 +135,7 @@ public final class ThemeModule implements IXposedHookLoadPackage {
             optional("toolbar", () -> hookToolbar(loader));
             optional("quick themes", () -> quickSwitch.install(loader));
             optional("toolbox", () -> hookToolbox(loader));
-            optional("panels", () -> new PanelTheme(toolbar, appContext).install(appContext, loader, version));
+            optional("panels", () -> new PanelTheme(toolbar, appContext).install(appContext, loader));
         }
 
         private void hookEngine(ClassLoader loader) {
@@ -160,7 +153,7 @@ public final class ThemeModule implements IXposedHookLoadPackage {
                             engineAssetsReady = assets.install(((View) param.thisObject).getContext());
                         }
                     }));
-            XposedHelpers.findAndHookMethod(INPUT + "basic.AppGlobalsImpl", loader, "C", new XC_MethodHook() {
+            XposedHelpers.findAndHookMethod(INPUT + "basic.AppGlobalsImpl", loader, "B", new XC_MethodHook() {
                 @Override
                 protected void afterHookedMethod(MethodHookParam param) {
                     if (!engineAssetsReady || !(param.getResult() instanceof String)) {
@@ -185,7 +178,7 @@ public final class ThemeModule implements IXposedHookLoadPackage {
         }
 
         private void hookBackground(ClassLoader loader) {
-            XposedHelpers.findAndHookMethod(TARGET + ".ImeService", loader, "A", int.class, new XC_MethodHook() {
+            XposedHelpers.findAndHookMethod(TARGET + ".ImeService", loader, "F", int.class, new XC_MethodHook() {
                 @Override
                 protected void beforeHookedMethod(MethodHookParam param) {
                     int color = (Integer) param.args[0];
@@ -215,7 +208,7 @@ public final class ThemeModule implements IXposedHookLoadPackage {
             XposedHelpers.findAndHookMethod(root, loader, "setInputViewImageBg", hostChanged);
             XposedHelpers.findAndHookMethod(INPUT + "keyboard.InputView", loader, "H", hostChanged);
             XposedHelpers.findAndHookMethod("com.bytedance.common_biz.tool_bar.view.views.CandidateIdleView",
-                    loader, "z", View.class, String.class, new XC_MethodHook() {
+                    loader, "B", View.class, String.class, new XC_MethodHook() {
                         @Override
                         protected void afterHookedMethod(MethodHookParam param) {
                             if (param.args[0] instanceof View && param.args[1] instanceof String) {

@@ -76,5 +76,12 @@ enum KeyboardTheme {
             this.accent = 0xff000000 | accent;
             this.enterText = 0xff000000 | enterText;
         }
+
+        boolean isDark() {
+            int red = (background >> 16) & 0xff;
+            int green = (background >> 8) & 0xff;
+            int blue = background & 0xff;
+            return (red * 299 + green * 587 + blue * 114) / 1000 < 128;
+        }
     }
 }

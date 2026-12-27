@@ -2,6 +2,8 @@ package dev.doubaothemes;
 
 import android.content.Context;
 import android.content.res.ColorStateList;
+import android.graphics.ColorFilter;
+import android.graphics.ColorMatrixColorFilter;
 import android.graphics.Paint;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
@@ -35,6 +37,7 @@ final class ToolbarTheme {
     private final WeakHashMap<View, HostBackground> hosts = new WeakHashMap<>();
     private final WeakHashMap<ImageView, KeyboardBackground> backdrops = new WeakHashMap<>();
     private final WeakHashMap<View, ViewTint> tints = new WeakHashMap<>();
+    private final WeakHashMap<ImageView, DualToneIcon> toneIcons = new WeakHashMap<>();
     private final WeakHashMap<TextView, EditorColors> editors = new WeakHashMap<>();
     private final WeakHashMap<View, PaintTint> strokes = new WeakHashMap<>();
     private volatile KeyboardTheme.Palette palette;
@@ -83,6 +86,8 @@ final class ToolbarTheme {
                         hosts.forEach((view, background) -> background.apply(view, current)));
                 ThemeModule.optional("refresh tints", () ->
                         tints.forEach((view, tint) -> tint.apply(view, current)));
+                ThemeModule.optional("refresh tone icons", () ->
+                        toneIcons.forEach((view, icon) -> icon.apply(view, current)));
                 ThemeModule.optional("refresh editors", () ->
                         editors.forEach((view, colors) -> colors.apply(view, current)));
                 ThemeModule.optional("refresh strokes", () ->
@@ -161,6 +166,12 @@ final class ToolbarTheme {
             tint.background = background;
             tint.foreground = foreground;
             tint.apply(view, palette);
+        }
+    }
+
+    void bindDualToneIcon(ImageView view) {
+        if (view != null) {
+            toneIcons.computeIfAbsent(view, ignored -> new DualToneIcon()).apply(view, palette);
         }
     }
 
@@ -277,6 +288,74 @@ final class ToolbarTheme {
             } else if (view instanceof TextView text) {
                 foregroundState.apply(color, text::getTextColors, text::setTextColor);
             }
+        }
+    }
+
+    // Light candidate icons bake a white disc and a grey glyph into one PNG.
+    // A single SRC_IN tint erases the glyph, so map the two original tones to theme colours.
+    private static final class DualToneIcon {
+        private ColorStateList originalTint;
+        private ColorFilter originalFilter;
+        private ColorStateList appliedTint;
+        private ColorFilter appliedFilter;
+        private boolean captured;
+
+        void apply(ImageView view, KeyboardTheme.Palette palette) {
+            if (palette == null) {
+                if (appliedTint != null && Objects.equals(view.getImageTintList(), appliedTint)) {
+                    view.setImageTintList(originalTint);
+                }
+                if (appliedFilter != null && view.getColorFilter() == appliedFilter) {
+                    view.setColorFilter(originalFilter);
+                }
+                appliedTint = null;
+                appliedFilter = null;
+                captured = false;
+                originalTint = null;
+                originalFilter = null;
+                return;
+            }
+            if (!captured) {
+                originalTint = view.getImageTintList();
+                originalFilter = view.getColorFilter();
+                captured = true;
+            }
+            if (palette.isDark()) {
+                if (appliedFilter != null && view.getColorFilter() == appliedFilter) {
+                    view.setColorFilter(originalFilter);
+                }
+                appliedFilter = null;
+                ColorStateList tint = ColorStateList.valueOf(palette.accent);
+                view.setImageTintList(tint);
+                appliedTint = tint;
+            } else {
+                if (appliedTint != null && Objects.equals(view.getImageTintList(), appliedTint)) {
+                    view.setImageTintList(originalTint);
+                }
+                appliedTint = null;
+                ColorMatrixColorFilter filter = new ColorMatrixColorFilter(
+                        twoToneMatrix(palette.function, palette.accent));
+                view.setColorFilter(filter);
+                appliedFilter = filter;
+            }
+        }
+
+        private static float[] twoToneMatrix(int disc, int glyph) {
+            float[] matrix = new float[]{
+                    0, 0, 0, 0, 0,
+                    0, 0, 0, 0, 0,
+                    0, 0, 0, 0, 0,
+                    0, 0, 0, 1, 0
+            };
+            int[] discRgb = {(disc >> 16) & 0xff, (disc >> 8) & 0xff, disc & 0xff};
+            int[] glyphRgb = {(glyph >> 16) & 0xff, (glyph >> 8) & 0xff, glyph & 0xff};
+            for (int channel = 0; channel < 3; channel++) {
+                // Input tones are white (255) for the disc and ~#7f7f7f (127) for the glyph.
+                float slope = (discRgb[channel] - glyphRgb[channel]) / 128f;
+                matrix[channel * 5] = slope;
+                matrix[channel * 5 + 4] = discRgb[channel] - slope * 255f;
+            }
+            return matrix;
         }
     }
 

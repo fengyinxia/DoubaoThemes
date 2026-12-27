@@ -36,13 +36,13 @@ final class QuickThemeSwitch implements QuickThemeBar.Controller {
         Class<?> idle = XposedHelpers.findClass(IDLE, loader);
         Field mode;
         try {
-            // These are the same two calls made by ImeService.u on an appearance change.
+            // These are the same two calls made by ImeService on an appearance change.
             Class<?> jni = loader.loadClass("com.bytedance.android.doubaoime.KeyboardJni");
             getKeyboard = jni.getMethod("getKeyboardJni");
             updateColors = jni.getMethod("updateColorSchemeConf", String.class);
             globals = loader.loadClass("com.bytedance.android.input.basic.IAppGlobals").getField("a");
-            colorScheme = globals.getType().getMethod("C");
-            updateNavigation = loader.loadClass("com.bytedance.android.doubaoime.ImeService").getMethod("A", int.class);
+            colorScheme = globals.getType().getMethod("B");
+            updateNavigation = loader.loadClass("com.bytedance.android.doubaoime.ImeService").getMethod("F", int.class);
             mode = idle.getField("k");
             if (mode.getType() != int.class || colorScheme.getReturnType() != String.class) {
                 throw new IllegalStateException("Unexpected toolbar or color scheme");
